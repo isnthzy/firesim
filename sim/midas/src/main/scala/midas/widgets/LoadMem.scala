@@ -165,13 +165,17 @@ class LoadMemWidget(val totalDRAMAllocated: BigInt)(implicit p: Parameters) exte
     attach(writer.io.req.ready, "ZERO_FINISHED", ReadOnly)
 
     val rAddrH = genWOReg(Wire(UInt(max(0, hKey.addrBits - 32).W)), "R_ADDRESS_H")
-    val rAddrQ = genAndAttachQueue(Wire(Decoupled(UInt(hKey.addrBits.W))), "R_ADDRESS_L")
+    val rAddrL = Wire(Decoupled(UInt(min(cWidth, hKey.addrBits).W)))
+    attachDecoupledSink(rAddrL, "R_ADDRESS_L")
+    // Capture both halves on the low-word write, even if AR is stalled.
+    val rAddrQ = Queue(rAddrL.map(low => Cat(rAddrH, low)), 2)
 
-    memNasti.ar.bits  := NastiReadAddressChannel(hKey, id = 0.U, addr = Cat(rAddrH, rAddrQ.bits), size = size)
+    memNasti.ar.bits  := NastiReadAddressChannel(hKey, id = 0.U, addr = rAddrQ.bits, size = size)
     memNasti.ar.valid := rAddrQ.valid
     rAddrQ.ready      := memNasti.ar.ready
 
-    val rDataQ = Module(new MultiWidthFifo(hWidth, cWidth, 2))
+    val widthRatio = hWidth / cWidth
+    val rDataQ = Module(new MultiWidthFifo(hWidth, cWidth, 2 * widthRatio))
     attachDecoupledSource(rDataQ.io.out, "R_DATA")
     memNasti.r.ready   := rDataQ.io.in.ready
     rDataQ.io.in.valid := memNasti.r.valid

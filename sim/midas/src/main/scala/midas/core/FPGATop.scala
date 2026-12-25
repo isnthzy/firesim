@@ -31,6 +31,7 @@ import midas.targetutils.FireSimQueueHelper
 /** CPU-managed AXI4, aka "pcis" on EC2 F1. Used by the CPU to do DMA into fabric-controlled memories. This could
   * include in-fabric RAMs/FIFOs (for bridge streams) or (in the future) FPGA-attached DRAM channels.
   */
+case object CPUManagedHostDRAM extends Field[Boolean](false)
 case object CPUManagedAXI4Key extends Field[Option[CPUManagedAXI4Params]]
 
 /** FPGA-managed AXI4, aka "pcim" on F1. Used by the fabric to do DMA into the host-CPU's memory. Used to implement
@@ -159,7 +160,7 @@ class FPGATop(implicit p: Parameters) extends LazyModule with HasWidgets {
   val bridgesRequiringDRAM                                                                     = bridgeModuleMap.values.collect({ case b: UsesHostDRAM => b })
   val combinedRegions                                                                          = bridgesRequiringDRAM.groupBy(_.memoryRegionName)
   val regionTuples                                                                             = combinedRegions.values.map { bridgeSeq =>
-    val unifiedAS = AddressSet.unify(bridgeSeq.flatMap(_.memorySlaveConstraints.address).toSeq)
+    val unifiedAS = AddressSet.unify(bridgeSeq.flatMap(_.memorySlaveConstraints.address).toSeq.distinct)
     (bridgeSeq, unifiedAS)
   }
 
@@ -184,6 +185,8 @@ class FPGATop(implicit p: Parameters) extends LazyModule with HasWidgets {
   val dramChannelsRequired = (totalDRAMAllocated + dramBytesPerChannel - 1) / dramBytesPerChannel
 
   // If the target needs DRAM, build the required channels.
+  // Optional direct PCIS aperture for platforms without CPU streams.
+  private val hostAccess = if (p(CPUManagedHostDRAM)) Some(AXI4IdentityNode()) else None
   val (targetMemoryRegions, memAXI4Nodes): (Map[String, BigInt], Seq[AXI4SlaveNode]) =
     if (dramChannelsRequired == 0) { (Map(), Seq()) }
     else {
@@ -238,6 +241,7 @@ class FPGATop(implicit p: Parameters) extends LazyModule with HasWidgets {
 
       val loadMem = addWidget(new LoadMemWidget(totalDRAMAllocated))
       xbar := loadMem.toHostMemory
+      hostAccess.foreach { node => xbar := node }
       val memoryRegions = Map(
         sortedRegionTuples
           .zip(dramOffsets)
@@ -336,44 +340,37 @@ class FPGATop(implicit p: Parameters) extends LazyModule with HasWidgets {
 
   val toPeerFPGAStreamParams = bridgesWithToPeerFPGAStreams.map { _.streamSourceParams } // for p2p
 
-  val (streamingEngine, cpuManagedAXI4NodeTuple) =
-    if (toCPUStreamParams.isEmpty && fromCPUStreamParams.isEmpty) { (None, None) }
+  val streamingEngine =
+    if (toCPUStreamParams.isEmpty && fromCPUStreamParams.isEmpty) None
     else {
-      // CPU Streaming Engine (AWS PCIS)
-      val streamEngineParams = StreamEngineParameters(toCPUStreamParams.toSeq, fromCPUStreamParams.toSeq)
-      val streamingEngine    = addWidget(p(StreamEngineInstantiatorKey)(streamEngineParams, p))
+      val params = StreamEngineParameters(toCPUStreamParams.toSeq, fromCPUStreamParams.toSeq)
+      Some(addWidget(p(StreamEngineInstantiatorKey)(params, p)))
+    }
 
-      require(
-        streamingEngine.cpuManagedAXI4NodeOpt.isEmpty || p(CPUManagedAXI4Key).nonEmpty,
-        "Selected StreamEngine uses the CPU-managed AXI4 interface, but it is not available on this platform.",
-      )
-
-      // Only when the engine actually takes CPU-managed traffic. An engine that
-      // DMAs everything over PCIM exposes no inward node, and creating a master
-      // node with nothing to bind it to fails elaboration.
-      val cpuManagedAXI4NodeTuple = streamingEngine.cpuManagedAXI4NodeOpt.flatMap { engineNode =>
-        p(CPUManagedAXI4Key).map { params =>
-          val node = AXI4MasterNode(
-            Seq(
-              AXI4MasterPortParameters(
-                masters = Seq(
-                  AXI4MasterParameters(
-                    name      = "cpu-managed-axi4",
-                    id        = IdRange(0, 1 << params.idBits),
-                    aligned   = false,
-                    // None = infinite, else is a per-ID cap
-                    maxFlight = params.maxFlight,
-                  )
-                )
+  private val streams = streamingEngine.flatMap(_.cpuManagedAXI4NodeOpt)
+  require(hostAccess.isEmpty || streams.isEmpty, "PCIS cannot serve streams and direct DRAM simultaneously")
+  require((hostAccess.isEmpty && streams.isEmpty) || p(CPUManagedAXI4Key).nonEmpty)
+  val cpuManagedAXI4NodeTuple = hostAccess.orElse(streams).flatMap { engineNode =>
+    p(CPUManagedAXI4Key).map { params =>
+      val node = AXI4MasterNode(
+        Seq(
+          AXI4MasterPortParameters(
+            masters = Seq(
+              AXI4MasterParameters(
+                name      = "cpu-managed-axi4",
+                id        = IdRange(0, 1 << params.idBits),
+                aligned   = false,
+                // None = infinite, else is a per-ID cap
+                maxFlight = params.maxFlight,
               )
             )
           )
-          engineNode := AXI4Buffer() := node
-          (node, params)
-        }
-      }
-      (Some(streamingEngine), cpuManagedAXI4NodeTuple)
+        )
+      )
+      engineNode := AXI4Buffer() := node
+      (node, params)
     }
+  }
 
   val fpgaStreamingEngine =
     if (toPeerFPGAStreamParams.isEmpty) { None }
