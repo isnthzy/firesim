@@ -4,20 +4,8 @@ proc create_axi_clock_converter { name } {
 set axi_clock_converter_0 [ create_axi_clock_converter axi_clock_converter_0 ]
 set axi_clock_converter_1 [ create_axi_clock_converter axi_clock_converter_1 ]
 
-proc create_axi_dwidth_converter { name } {
-   set axi_dwidth_props [list \
-      CONFIG.MI_DATA_WIDTH.VALUE_SRC USER \
-      CONFIG.ACLK_ASYNC {1} \
-      CONFIG.FIFO_MODE {2} \
-      CONFIG.MI_DATA_WIDTH {512} \
-      CONFIG.SI_DATA_WIDTH {64} \
-      CONFIG.SI_ID_WIDTH {16} \
-   ]
-   set i [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_dwidth_converter:2.1 $name ]
-   set_property -dict $axi_dwidth_props $i
-   return $i
-}
-set axi_dwidth_converter_0 [ create_axi_dwidth_converter axi_dwidth_converter_0 ]
+set ddr_cdc_0 [ create_axi_clock_converter ddr_cdc_0 ]
+set ddr_cdc_1 [ create_axi_clock_converter ddr_cdc_1 ]
 
 proc create_axi_tieoff_master { name } {
    set block_name axi_tieoff_master
@@ -32,6 +20,7 @@ proc create_axi_tieoff_master { name } {
    return $i
 }
 set axi_tieoff_master_0 [ create_axi_tieoff_master axi_tieoff_master_0 ]
+set axi_tieoff_master_1 [ create_axi_tieoff_master axi_tieoff_master_1 ]
 
 set clk_wiz_0 [ create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz:6.0 clk_wiz_0 ]
 set_property -dict [list \
@@ -46,6 +35,8 @@ proc create_ddr { name clk_intf ddr_intf } {
       CONFIG.C0_DDR4_BOARD_INTERFACE $ddr_intf \
       CONFIG.ADDN_UI_CLKOUT1_FREQ_HZ {100} \
       CONFIG.C0.DDR4_AUTO_AP_COL_A3 {true} \
+      CONFIG.C0.DDR4_AxiDataWidth {512} \
+      CONFIG.C0.DDR4_AxiIDWidth {16} \
       CONFIG.C0.DDR4_AxiAddressWidth {34} \
       CONFIG.C0.DDR4_EN_PARITY {true} \
       CONFIG.C0.DDR4_MCS_ECC {false} \
@@ -56,6 +47,7 @@ proc create_ddr { name clk_intf ddr_intf } {
    return $i
 }
 set ddr4_0 [ create_ddr ddr4_0 default_300mhz_clk0 ddr4_sdram_c0 ]
+set ddr4_1 [ create_ddr ddr4_1 default_300mhz_clk1 ddr4_sdram_c1 ]
 
 set proc_sys_reset_0 [ create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 proc_sys_reset_0 ]
 
@@ -63,6 +55,7 @@ proc create_proc_sys_reset_ddr { name } {
    return [ create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 $name ]
 }
 set proc_sys_reset_ddr_0 [ create_proc_sys_reset_ddr proc_sys_reset_ddr_0 ]
+set proc_sys_reset_ddr_1 [ create_proc_sys_reset_ddr proc_sys_reset_ddr_1 ]
 
 set resetn_inv_0 [ create_bd_cell -type ip -vlnv xilinx.com:ip:util_vector_logic:2.0 resetn_inv_0 ]
 set_property -dict [list \

@@ -4,6 +4,7 @@ proc create_ddr_sdram_intf_port { name } {
    return [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:ddr4_rtl:1.0 $name ]
 }
 set ddr4_sdram_c0 [ create_ddr_sdram_intf_port ddr4_sdram_c0 ]
+set ddr4_sdram_c1 [ create_ddr_sdram_intf_port ddr4_sdram_c1 ]
 
 proc create_300mhz_clk_intf_port { name } {
    set shared_clk_props [ list \
@@ -40,11 +41,14 @@ proc create_ddr_intf_port { name firesim_freq_hz } {
    set i [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 $name ]
    set_property -dict [ list \
       CONFIG.FREQ_HZ $firesim_freq_hz \
-      CONFIG.DATA_WIDTH 64 \
+      CONFIG.ADDR_WIDTH 34 \
+      CONFIG.ID_WIDTH 16 \
+      CONFIG.DATA_WIDTH 512 \
    ] $i
    return $i
 }
 set DDR4_0_S_AXI [ create_ddr_intf_port DDR4_0_S_AXI $firesim_freq_hz ]
+set DDR4_1_S_AXI [ create_ddr_intf_port DDR4_1_S_AXI $firesim_freq_hz ]
 
 proc create_qsfp_clk_intf_port { name } {
    set i [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_clock_rtl:1.0 $name ]

@@ -75,6 +75,9 @@ report_ip_status
 # Adding additional constraint sets
 create_fileset -constrset synth_fileset
 create_fileset -constrset impl_fileset
+if {[info exists ::env(TILEPU_XDC)]} {
+    add_files -fileset impl_fileset -norecurse $::env(TILEPU_XDC)
+}
 
 if {[file exists [set constrFile [retrieveVersionedFile ${root_dir}/design/FireSim-generated.synthesis.xdc $vivado_version]]]} {
     # map L2 banks to URAMs if possible (might warn if cells not present)
