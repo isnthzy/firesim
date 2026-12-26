@@ -53,6 +53,8 @@ case object HostMemNumChannels extends Field[Int]
   * Gate will throw an get an elaboration-time error requesting a constraint. See [[AXI4IdSpaceConstraint]].
   */
 case object HostMemIdSpaceKey  extends Field[Option[AXI4IdSpaceConstraint]](None)
+// Optional per-bridge ID limit before allocating the read burst queues.
+case object HostBridgeIdSpaceKey extends Field[Option[AXI4IdSpaceConstraint]](None)
 
 /** Constrains how many id bits of the host memory channel are used, as well as how many requests are issued per id.
   * This generates hardware proportional to (2^idBits) * maxFlight.
@@ -253,8 +255,13 @@ class FPGATop(implicit p: Parameters) extends LazyModule with HasWidgets {
               :=* AXI4Buffer()
               :=* AXI4AddressTranslation(offset, addresses, regionName))
             bridgeSeq.foreach { bridge =>
-              (preTranslationPort := AXI4Deinterleaver(bridge.memorySlaveConstraints.supportsRead.max)
-                := bridge.memoryMasterNode)
+              val deinterleaver = AXI4Deinterleaver(bridge.memorySlaveConstraints.supportsRead.max)
+              preTranslationPort := deinterleaver
+              p(HostBridgeIdSpaceKey) match {
+                case Some(AXI4IdSpaceConstraint(idBits, maxFlight)) =>
+                  deinterleaver := AXI4UserYanker(Some(maxFlight)) := AXI4IdIndexer(idBits) := bridge.memoryMasterNode
+                case None => deinterleaver := bridge.memoryMasterNode
+              }
             }
             regionName -> offset
           }): _*

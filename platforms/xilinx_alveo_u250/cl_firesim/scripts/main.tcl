@@ -34,6 +34,12 @@ delete_files [list ${root_dir}/vivado_proj/firesim.bit]
 
 create_project -force firesim ${root_dir}/vivado_proj -part $part
 set_property board_part $board_part [current_project]
+if {[catch {set_param general.maxThreads 16} reason]} {
+  puts "INFO: Keeping Vivado thread default ($reason)"
+}
+if {[info exists ::env(VIVADO_IP_CACHE_DIR)] && $::env(VIVADO_IP_CACHE_DIR) ne ""} {
+  config_ip_cache -use_cache_location $::env(VIVADO_IP_CACHE_DIR)
+}
 
 # Loading all the verilog files
 foreach addFile [list \
